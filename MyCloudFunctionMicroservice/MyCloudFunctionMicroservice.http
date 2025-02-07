@@ -1,0 +1,6 @@
+@MyCloudFunctionMicroservice_HostAddress = http://localhost:5162
+
+GET {{MyCloudFunctionMicroservice_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
