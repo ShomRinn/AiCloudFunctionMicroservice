@@ -117,5 +117,3 @@ Deployment:
 This microservice is stateless and can be deployed as:
 - A cloud function (e.g., on Google Cloud Functions)
 - A containerized service (e.g., on Google Cloud Run)
-
-This README should provide your collaborators with all the necessary information to understand, set up, test, and contribute to the project.
