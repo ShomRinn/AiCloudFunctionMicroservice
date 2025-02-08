@@ -1,7 +1,7 @@
 ﻿namespace MyCloudFunctionMicroservice.Models
 {
     /// <summary>
-    /// Represents a request for summarizing text.
+    /// Request model for text summarization.
     /// </summary>
-    public record SummarizeRequest(string Text);
+    public record SummarizeRequest(string Text, string? Model = null);
 }

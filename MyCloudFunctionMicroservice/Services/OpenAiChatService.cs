@@ -6,12 +6,12 @@ using System;
 namespace MyCloudFunctionMicroservice.Services
 {
     /// <summary>
-    /// Wraps the OpenAI.Chat library to obtain completions using a ChatClient.
+    /// Implementation of IChatService using the OpenAI.Chat library.
     /// </summary>
-    public class OpenAiChatService
+    public class OpenAiChatService : IChatService
     {
         private readonly string _apiKey;
-        private readonly string _model;
+        private readonly string _defaultModel;
         private readonly ILogger<OpenAiChatService> _logger;
 
         public OpenAiChatService(IConfiguration configuration, ILogger<OpenAiChatService> logger)
@@ -23,20 +23,17 @@ namespace MyCloudFunctionMicroservice.Services
                 throw new InvalidOperationException("The OpenAI API key is not configured. Please set the OPENAI_API_KEY environment variable.");
             }
 
-            // Optionally read the model name from configuration; default to "gpt-4o-mini".
-            _model = configuration["OPENAI_MODEL"] ?? "gpt-4o-mini";
+            // Use the model from configuration, or default to "gpt-4o-mini".
+            _defaultModel = configuration["OPENAI_MODEL"] ?? "gpt-4o-mini";
         }
 
-        /// <summary>
-        /// Uses ChatClient to get a response based on the provided prompt.
-        /// </summary>
-        /// <param name="prompt">The prompt to send.</param>
-        /// <returns>The text content of the first response message.</returns>
-        public string GetCompletion(string prompt)
+        public string GetCompletion(string prompt, string? model = null)
         {
+            // If a model is provided in the request, use it; otherwise, use the default.
+            string modelToUse = string.IsNullOrWhiteSpace(model) ? _defaultModel : model;
             try
             {
-                ChatClient client = new ChatClient(model: _model, apiKey: _apiKey);
+                ChatClient client = new ChatClient(model: modelToUse, apiKey: _apiKey);
                 ChatCompletion completion = client.CompleteChat(prompt);
                 return completion.Content[0].Text;
             }
@@ -48,3 +45,4 @@ namespace MyCloudFunctionMicroservice.Services
         }
     }
 }
+

@@ -1,7 +1,11 @@
 ﻿namespace MyCloudFunctionMicroservice.Models
 {
     /// <summary>
-    /// Represents a request for translating text.
+    /// Request model for text translation.
     /// </summary>
-    public record TranslateRequest(string Text, string TargetLanguage);
+    public record TranslateRequest(
+        string Text,
+        string TargetLanguage,
+        string? Model = null
+    );
 }

@@ -11,21 +11,40 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Optionally set configuration values (or use launchSettings.json/environment variables)
 builder.Configuration["OPENAI_API_KEY"] = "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"; // Replace with your actual API key
-// builder.Configuration["OPENAI_MODEL"] = "gpt-4o-mini"; // Optional
+// builder.Configuration["OPENAI_MODEL"] = "gpt-4o-mini"; // Optional default for OpenAI
+builder.Configuration["GOOGLE_TRANSLATE_API_KEY"] = "AIzaSyAP0D2Z7g9xgdNj9HYxrp-Qfx7IRhoe5qM"; // Replace with your actual Google API key
+builder.Configuration["GOOGLE_PROJECT_ID"] = "ai-microservice-443307"; // Your Google Cloud project ID
 
-// Register the OpenAiChatService as a transient service.
-builder.Services.AddTransient<OpenAiChatService>();
+// Register the IChatService implementation so that OpenAiTranslationService can get it.
+builder.Services.AddTransient<IChatService, OpenAiChatService>();
+
+// Register both translation service implementations
+builder.Services.AddTransient<OpenAiTranslationService>();
+builder.Services.AddHttpClient<GoogleTranslateService>(); // GoogleTranslateService requires HttpClient
+builder.Services.AddTransient<GoogleTranslateService>();
 
 var app = builder.Build();
 
-// Endpoint for translating text.
-app.MapPost("/translate", (TranslateRequest req, OpenAiChatService chatService, ILogger<Program> logger) =>
+// Translation endpoint using the "Model" property as the provider indicator.
+app.MapPost("/translate", (TranslateRequest req, IServiceProvider serviceProvider, ILogger<Program> logger) =>
 {
     try
     {
-        string prompt = $"Translate the following text to {req.TargetLanguage}: {req.Text}";
-        var reply = chatService.GetCompletion(prompt);
-        return Results.Json(new { translation = reply });
+        ITranslationService translationService;
+
+        // If the Model field is provided and equals "Google", use GoogleTranslateService.
+        if (!string.IsNullOrEmpty(req.Model) && req.Model.Equals("Google", StringComparison.OrdinalIgnoreCase))
+        {
+            translationService = serviceProvider.GetRequiredService<GoogleTranslateService>();
+        }
+        else
+        {
+            // Otherwise, default to OpenAI-based translation.
+            translationService = serviceProvider.GetRequiredService<OpenAiTranslationService>();
+        }
+
+        var translation = translationService.Translate(req.Text, req.TargetLanguage);
+        return Results.Json(new { translation = translation });
     }
     catch (Exception ex)
     {
@@ -34,13 +53,13 @@ app.MapPost("/translate", (TranslateRequest req, OpenAiChatService chatService, 
     }
 });
 
-// Endpoint for summarizing text.
-app.MapPost("/summarize", (SummarizeRequest req, OpenAiChatService chatService, ILogger<Program> logger) =>
+// Summarization endpoint using IChatService
+app.MapPost("/summarize", (SummarizeRequest req, IChatService chatService, ILogger<Program> logger) =>
 {
     try
     {
         string prompt = $"Summarize the following text in 3-5 sentences: {req.Text}";
-        var reply = chatService.GetCompletion(prompt);
+        var reply = chatService.GetCompletion(prompt, req.Model);
         return Results.Json(new { summary = reply });
     }
     catch (Exception ex)
@@ -50,15 +69,13 @@ app.MapPost("/summarize", (SummarizeRequest req, OpenAiChatService chatService, 
     }
 });
 
-// Endpoint for text categorization.
-app.MapPost("/categorize", (CategorizeRequest req, OpenAiChatService chatService, ILogger<Program> logger) =>
+// Categorization endpoint using IChatService (remains unchanged)
+app.MapPost("/categorize", (CategorizeRequest req, IChatService chatService, ILogger<Program> logger) =>
 {
     try
     {
         // Combine the provided categories into a comma-separated string.
         string providedCategories = string.Join(", ", req.Categories);
-
-        // Construct the prompt.
         string prompt =
             "Evaluate the following text and the provided categories. " +
             "For the provided categories, rate each based on its relevance to the text and return up to 3 of these categories with a percentage score indicating their relevance (if fewer than 3 are provided, return all of them). " +
@@ -67,10 +84,9 @@ app.MapPost("/categorize", (CategorizeRequest req, OpenAiChatService chatService
             "\"providedCategories\" should be a JSON array of objects (each object having keys \"category\" and \"percentage\"). " +
             "\"suggestedCategories\" should be a JSON array of exactly 3 objects (each with keys \"category\" and \"percentage\"). " +
             "Do not include any extra text, explanations, or markdown formatting. " +
-            $"Text: {req.Text}. " +
-            $"Provided Categories: {providedCategories}.";
+            $"Text: {req.Text}. Provided Categories: {providedCategories}.";
 
-        var reply = chatService.GetCompletion(prompt);
+        var reply = chatService.GetCompletion(prompt, req.Model);
         return Results.Json(new { categorization = reply });
     }
     catch (Exception ex)
@@ -80,16 +96,13 @@ app.MapPost("/categorize", (CategorizeRequest req, OpenAiChatService chatService
     }
 });
 
-
-
-
-// Endpoint for grammar correction.
-app.MapPost("/grammar-correct", (GrammarRequest req, OpenAiChatService chatService, ILogger<Program> logger) =>
+// Grammar correction endpoint using IChatService
+app.MapPost("/grammar-correct", (GrammarRequest req, IChatService chatService, ILogger<Program> logger) =>
 {
     try
     {
         string prompt = $"Correct the spelling and grammar of the following text: {req.Text}";
-        var reply = chatService.GetCompletion(prompt);
+        var reply = chatService.GetCompletion(prompt, req.Model);
         return Results.Json(new { correctedText = reply });
     }
     catch (Exception ex)
@@ -99,21 +112,19 @@ app.MapPost("/grammar-correct", (GrammarRequest req, OpenAiChatService chatServi
     }
 });
 
-// Endpoint for entity recognition.
-app.MapPost("/entities", (EntitiesRequest req, OpenAiChatService chatService, ILogger<Program> logger) =>
+// Entity recognition endpoint using IChatService
+app.MapPost("/entities", (EntitiesRequest req, IChatService chatService, ILogger<Program> logger) =>
 {
     try
     {
-        // Construct a prompt to extract only dates and document numbers.
         string prompt =
             "Extract key dates and document numbers from the following text. " +
             "This includes expiration dates, issuance dates, passport numbers, identification numbers, and similar items. " +
-            "Return only a JSON array of objects, where each object has two keys: " +
-            "\"entity\" (the extracted value) and \"type\" (a string indicating the type, e.g. 'date', 'expiration date', 'passport number'). " +
+            "Return only a JSON array of objects, where each object has two keys: \"entity\" (the extracted value) and \"type\" (a string indicating the type, e.g. 'date', 'expiration date', 'passport number'). " +
             "Do not include any additional text, explanations, or markdown formatting. " +
             $"Text: {req.Text}.";
 
-        var reply = chatService.GetCompletion(prompt);
+        var reply = chatService.GetCompletion(prompt, req.Model);
         return Results.Json(new { entities = reply });
     }
     catch (Exception ex)
@@ -122,6 +133,5 @@ app.MapPost("/entities", (EntitiesRequest req, OpenAiChatService chatService, IL
         return Results.Problem("Entity recognition error: " + ex.Message);
     }
 });
-
 
 app.Run();
