@@ -16,6 +16,7 @@ builder.Configuration["GOOGLE_TRANSLATE_API_KEY"] = "AIzaSyAiaksLMHstFHjCgWuhK6C
 builder.Configuration["GOOGLE_PROJECT_ID"] = "ai-microservice-443307"; // Your Google Cloud project ID
 builder.Configuration["GEMINI_API_KEY"] = "AIzaSyCHRR3vma60H0RW61t3lku5tSZaC6eMTec"; // Replace with your Gemini API key
 builder.Configuration["GEMINI_BASE_URL"] = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent"; // Replace with the actual Gemini base URL
+builder.Configuration["DEEPSEEK_API_KEY"] = "sk-f401716ea6b84b8ba45a965f472a4a60"; // Replace with your DeepSeek API key
 
 // Register API explorer and Swagger services
 builder.Services.AddEndpointsApiExplorer();
@@ -30,6 +31,10 @@ builder.Services.AddHttpClient<GeminiTranslationService>(); // GeminiTranslation
 builder.Services.AddTransient<GeminiTranslationService>();
 builder.Services.AddHttpClient<GeminiCategorizationService>();
 builder.Services.AddTransient<GeminiCategorizationService>();
+builder.Services.AddHttpClient<DeepSeekChatService>(); // DeepSeekChatService requires HttpClient
+builder.Services.AddTransient<DeepSeekChatService>();
+builder.Services.AddHttpClient<DeepSeekTranslationService>(); // DeepSeekTranslationService requires HttpClient
+builder.Services.AddTransient<DeepSeekTranslationService>();
 
 var app = builder.Build();
 
@@ -57,6 +62,10 @@ app.MapPost("/translate", (TranslateRequest req, IServiceProvider serviceProvide
             {
                 translationService = serviceProvider.GetRequiredService<GeminiTranslationService>();
             }
+            else if (req.Model.Equals("DeepSeek", StringComparison.OrdinalIgnoreCase))
+            {
+                translationService = serviceProvider.GetRequiredService<DeepSeekTranslationService>();
+            }
             else
             {
                 translationService = serviceProvider.GetRequiredService<OpenAiTranslationService>();
@@ -79,22 +88,32 @@ app.MapPost("/translate", (TranslateRequest req, IServiceProvider serviceProvide
 
 app.MapPost("/chat", (ChatRequest req, IServiceProvider serviceProvider, ILogger<Program> logger) =>
 {
-	try
-	{
-		IChatService chatService = req.Model?.StartsWith("gemini", StringComparison.OrdinalIgnoreCase) == true
-			? serviceProvider.GetRequiredService<GeminiChatService>()
-			: serviceProvider.GetRequiredService<OpenAiChatService>();
+    try
+    {
+        IChatService chatService;
 
-		var response = chatService.GetCompletion(req.Prompt, req.Model);
-		return Results.Json(new { response });
-	}
-	catch (Exception ex)
-	{
-		logger.LogError(ex, "Chat processing error");
-		return Results.Problem("Chat error: " + ex.Message);
-	}
+        if (!string.IsNullOrEmpty(req.Model) && req.Model.StartsWith("gemini", StringComparison.OrdinalIgnoreCase))
+        {
+            chatService = serviceProvider.GetRequiredService<GeminiChatService>();
+        }
+        else if (!string.IsNullOrEmpty(req.Model) && req.Model.Equals("DeepSeek", StringComparison.OrdinalIgnoreCase))
+        {
+            chatService = serviceProvider.GetRequiredService<DeepSeekChatService>();
+        }
+        else
+        {
+            chatService = serviceProvider.GetRequiredService<OpenAiChatService>();
+        }
+
+        var response = chatService.GetCompletion(req.Prompt, req.Model);
+        return Results.Json(new { response });
+    }
+    catch (Exception ex)
+    {
+        logger.LogError(ex, "Chat processing error");
+        return Results.Problem("Chat error: " + ex.Message);
+    }
 });
-
 
 // Summarization endpoint using IChatService
 app.MapPost("/summarize", (SummarizeRequest req, IChatService chatService, ILogger<Program> logger) =>
@@ -154,7 +173,6 @@ app.MapPost("/categorize", (CategorizeRequest req, IServiceProvider serviceProvi
     }
 });
 
-
 // Grammar correction endpoint using IChatService
 app.MapPost("/grammar-correct", (GrammarRequest req, IChatService chatService, ILogger<Program> logger) =>
 {
@@ -195,8 +213,8 @@ app.MapPost("/entities", (EntitiesRequest req, IChatService chatService, ILogger
 
 if (app.Environment.IsDevelopment())
 {
-	app.UseSwagger();
-	app.UseSwaggerUI();
+    app.UseSwagger();
+    app.UseSwaggerUI();
 }
 
 app.Run();
