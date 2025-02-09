@@ -10,48 +10,65 @@ using MyCloudFunctionMicroservice.Services;
 var builder = WebApplication.CreateBuilder(args);
 
 // Optionally set configuration values (or use launchSettings.json/environment variables)
-builder.Configuration["OPENAI_API_KEY"] = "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"; // Replace with your actual API key
+builder.Configuration["OPENAI_API_KEY"] = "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"; // Replace with your actual OpenAI API key
 // builder.Configuration["OPENAI_MODEL"] = "gpt-4o-mini"; // Optional default for OpenAI
-builder.Configuration["GOOGLE_TRANSLATE_API_KEY"] = "AIzaSyAP0D2Z7g9xgdNj9HYxrp-Qfx7IRhoe5qM"; // Replace with your actual Google API key
+builder.Configuration["GOOGLE_TRANSLATE_API_KEY"] = "AIzaSyAiaksLMHstFHjCgWuhK6CRPgPbR8lFdp4"; // Replace with your actual Google Translate API key
 builder.Configuration["GOOGLE_PROJECT_ID"] = "ai-microservice-443307"; // Your Google Cloud project ID
-builder.Configuration["GEMINI_API_KEY"] = "AIzaSyAiaksLMHstFHjCgWuhK6CRPgPbR8lFdp4"; //  Gemini API key
+builder.Configuration["GEMINI_API_KEY"] = "AIzaSyCHRR3vma60H0RW61t3lku5tSZaC6eMTec"; // Replace with your Gemini API key
+builder.Configuration["GEMINI_BASE_URL"] = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent"; // Replace with the actual Gemini base URL
 
-
-// Register the IChatService implementation so that OpenAiTranslationService can get it.
-builder.Services.AddTransient<IChatService, OpenAiChatService>();
-builder.Services.AddHttpClient<GeminiChatService>();
-builder.Services.AddTransient<GeminiChatService>();
-
-// Register both translation service implementations
-builder.Services.AddTransient<OpenAiTranslationService>();
-builder.Services.AddHttpClient<GoogleTranslateService>(); // GoogleTranslateService requires HttpClient
-builder.Services.AddTransient<GoogleTranslateService>();
-
+// Register API explorer and Swagger services
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
+// Register required services
+builder.Services.AddTransient<IChatService, OpenAiChatService>();
+builder.Services.AddTransient<OpenAiTranslationService>();
+builder.Services.AddHttpClient<GoogleTranslateService>(); // GoogleTranslateService requires HttpClient
+builder.Services.AddTransient<GoogleTranslateService>();
+builder.Services.AddHttpClient<GeminiTranslationService>(); // GeminiTranslationService requires HttpClient
+builder.Services.AddTransient<GeminiTranslationService>();
+builder.Services.AddHttpClient<GeminiCategorizationService>();
+builder.Services.AddTransient<GeminiCategorizationService>();
+
 var app = builder.Build();
 
-// Translation endpoint using the "Model" property as the provider indicator.
+// Enable Swagger middleware in development environment
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
+
+// Translation endpoint using the "Model" field as the provider indicator.
 app.MapPost("/translate", (TranslateRequest req, IServiceProvider serviceProvider, ILogger<Program> logger) =>
 {
     try
     {
         ITranslationService translationService;
 
-        // If the Model field is provided and equals "Google", use GoogleTranslateService.
-        if (!string.IsNullOrEmpty(req.Model) && req.Model.Equals("Google", StringComparison.OrdinalIgnoreCase))
+        if (!string.IsNullOrEmpty(req.Model))
         {
-            translationService = serviceProvider.GetRequiredService<GoogleTranslateService>();
+            if (req.Model.Equals("Google", StringComparison.OrdinalIgnoreCase))
+            {
+                translationService = serviceProvider.GetRequiredService<GoogleTranslateService>();
+            }
+            else if (req.Model.Equals("Gemini", StringComparison.OrdinalIgnoreCase))
+            {
+                translationService = serviceProvider.GetRequiredService<GeminiTranslationService>();
+            }
+            else
+            {
+                translationService = serviceProvider.GetRequiredService<OpenAiTranslationService>();
+            }
         }
         else
         {
-            // Otherwise, default to OpenAI-based translation.
             translationService = serviceProvider.GetRequiredService<OpenAiTranslationService>();
         }
 
         var translation = translationService.Translate(req.Text, req.TargetLanguage);
-        return Results.Json(new { translation = translation });
+        return Results.Json(new { translation });
     }
     catch (Exception ex)
     {
@@ -95,25 +112,40 @@ app.MapPost("/summarize", (SummarizeRequest req, IChatService chatService, ILogg
     }
 });
 
-// Categorization endpoint using IChatService (remains unchanged)
-app.MapPost("/categorize", (CategorizeRequest req, IChatService chatService, ILogger<Program> logger) =>
+app.MapPost("/categorize", (CategorizeRequest req, IServiceProvider serviceProvider, ILogger<Program> logger) =>
 {
     try
     {
-        // Combine the provided categories into a comma-separated string.
+        // Combine provided categories into a comma-separated string.
         string providedCategories = string.Join(", ", req.Categories);
+
+        // Construct the prompt without using any double quotes in the instructions.
         string prompt =
             "Evaluate the following text and the provided categories. " +
-            "For the provided categories, rate each based on its relevance to the text and return up to 3 of these categories with a percentage score indicating their relevance (if fewer than 3 are provided, return all of them). " +
+            "For the provided categories, rate each based on its relevance to the text and return up to 3 of these categories with a percentage score indicating their relevance. " +
+            "If fewer than 3 are provided, return them all. " +
             "Additionally, suggest 3 new categories that are relevant to the text, each with a percentage score. " +
-            "Return a JSON object with two keys: \"providedCategories\" and \"suggestedCategories\". " +
-            "\"providedCategories\" should be a JSON array of objects (each object having keys \"category\" and \"percentage\"). " +
-            "\"suggestedCategories\" should be a JSON array of exactly 3 objects (each with keys \"category\" and \"percentage\"). " +
+            "Return a JSON object with two keys: providedCategories and suggestedCategories. " +
+            "The providedCategories value should be a JSON array of objects with keys category and percentage. " +
+            "The suggestedCategories value should be a JSON array of exactly 3 objects with keys category and percentage. " +
             "Do not include any extra text, explanations, or markdown formatting. " +
-            $"Text: {req.Text}. Provided Categories: {providedCategories}.";
+            $"Text: '{req.Text}'. Provided Categories: '{providedCategories}'.";
 
-        var reply = chatService.GetCompletion(prompt, req.Model);
-        return Results.Json(new { categorization = reply });
+        // Check if the Model field is specified and equals "Gemini" (case-insensitive)
+        if (!string.IsNullOrEmpty(req.Model) && req.Model.Equals("Gemini", StringComparison.OrdinalIgnoreCase))
+        {
+            // Use the GeminiCategorizationService for categorization.
+            var geminiService = serviceProvider.GetRequiredService<GeminiCategorizationService>();
+            var reply = geminiService.Categorize(req.Text, req.Categories);
+            return Results.Json(new { categorization = reply });
+        }
+        else
+        {
+            // Otherwise, use the default GPT-based categorization via IChatService.
+            var chatService = serviceProvider.GetRequiredService<IChatService>();
+            var reply = chatService.GetCompletion(prompt, req.Model);
+            return Results.Json(new { categorization = reply });
+        }
     }
     catch (Exception ex)
     {
@@ -121,6 +153,7 @@ app.MapPost("/categorize", (CategorizeRequest req, IChatService chatService, ILo
         return Results.Problem("Categorization error: " + ex.Message);
     }
 });
+
 
 // Grammar correction endpoint using IChatService
 app.MapPost("/grammar-correct", (GrammarRequest req, IChatService chatService, ILogger<Program> logger) =>
