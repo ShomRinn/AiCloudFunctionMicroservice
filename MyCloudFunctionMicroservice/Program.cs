@@ -14,14 +14,21 @@ builder.Configuration["OPENAI_API_KEY"] = "sk-proj-c_vo2lRKMnqZeqJAGuBb4js4armP8
 // builder.Configuration["OPENAI_MODEL"] = "gpt-4o-mini"; // Optional default for OpenAI
 builder.Configuration["GOOGLE_TRANSLATE_API_KEY"] = "AIzaSyAP0D2Z7g9xgdNj9HYxrp-Qfx7IRhoe5qM"; // Replace with your actual Google API key
 builder.Configuration["GOOGLE_PROJECT_ID"] = "ai-microservice-443307"; // Your Google Cloud project ID
+builder.Configuration["GEMINI_API_KEY"] = "AIzaSyAiaksLMHstFHjCgWuhK6CRPgPbR8lFdp4"; //  Gemini API key
+
 
 // Register the IChatService implementation so that OpenAiTranslationService can get it.
 builder.Services.AddTransient<IChatService, OpenAiChatService>();
+builder.Services.AddHttpClient<GeminiChatService>();
+builder.Services.AddTransient<GeminiChatService>();
 
 // Register both translation service implementations
 builder.Services.AddTransient<OpenAiTranslationService>();
 builder.Services.AddHttpClient<GoogleTranslateService>(); // GoogleTranslateService requires HttpClient
 builder.Services.AddTransient<GoogleTranslateService>();
+
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
@@ -52,6 +59,25 @@ app.MapPost("/translate", (TranslateRequest req, IServiceProvider serviceProvide
         return Results.Problem("Translation error: " + ex.Message);
     }
 });
+
+app.MapPost("/chat", (ChatRequest req, IServiceProvider serviceProvider, ILogger<Program> logger) =>
+{
+	try
+	{
+		IChatService chatService = req.Model?.StartsWith("gemini", StringComparison.OrdinalIgnoreCase) == true
+			? serviceProvider.GetRequiredService<GeminiChatService>()
+			: serviceProvider.GetRequiredService<OpenAiChatService>();
+
+		var response = chatService.GetCompletion(req.Prompt, req.Model);
+		return Results.Json(new { response });
+	}
+	catch (Exception ex)
+	{
+		logger.LogError(ex, "Chat processing error");
+		return Results.Problem("Chat error: " + ex.Message);
+	}
+});
+
 
 // Summarization endpoint using IChatService
 app.MapPost("/summarize", (SummarizeRequest req, IChatService chatService, ILogger<Program> logger) =>
@@ -133,5 +159,11 @@ app.MapPost("/entities", (EntitiesRequest req, IChatService chatService, ILogger
         return Results.Problem("Entity recognition error: " + ex.Message);
     }
 });
+
+if (app.Environment.IsDevelopment())
+{
+	app.UseSwagger();
+	app.UseSwaggerUI();
+}
 
 app.Run();
