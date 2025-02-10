@@ -15,7 +15,7 @@ builder.Configuration["GOOGLE_TRANSLATE_API_KEY"] = "AIzaSyAiaksLMHstFHjCgWuhK6C
 builder.Configuration["GOOGLE_PROJECT_ID"] = "ai-microservice-443307";
 builder.Configuration["GEMINI_API_KEY"] = "AIzaSyCHRR3vma60H0RW61t3lku5tSZaC6eMTec";
 builder.Configuration["GEMINI_BASE_URL"] = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent";
-builder.Configuration["DEEPSEEK_API_KEY"] = "sk-1b3d91701604478ebd309e7256931144";
+builder.Configuration["DEEPSEEK_API_KEY"] = "sk-f401716ea6b84b8ba45a965f472a4a60";
 
 // Register API explorer and Swagger services
 builder.Services.AddEndpointsApiExplorer();
@@ -92,7 +92,7 @@ app.MapPost("/chat", (ChatRequest req, IServiceProvider serviceProvider, ILogger
     {
         object chatService;
 
-        if (!string.IsNullOrEmpty(req.Model) && req.Model.StartsWith("gemini", StringComparison.OrdinalIgnoreCase))
+        if (!string.IsNullOrEmpty(req.Model) && req.Model.StartsWith("Gemini", StringComparison.OrdinalIgnoreCase))
         {
             chatService = serviceProvider.GetRequiredService<IGeminiChatService>();
         }
