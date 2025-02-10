@@ -28,8 +28,11 @@ builder.Services.AddHttpClient<GoogleTranslateService>(); // GoogleTranslateServ
 builder.Services.AddTransient<GoogleTranslateService>();
 builder.Services.AddHttpClient<GeminiTranslationService>(); // GeminiTranslationService requires HttpClient
 builder.Services.AddTransient<GeminiTranslationService>();
-builder.Services.AddHttpClient<GeminiCategorizationService>();
-builder.Services.AddTransient<GeminiCategorizationService>();
+
+builder.Services.AddHttpClient<GeminiChatService>();
+builder.Services.AddTransient<IGeminiChatService, GeminiChatService>();
+//builder.Services.AddHttpClient<GeminiCategorizationService>();
+//builder.Services.AddTransient<GeminiCategorizationService>();
 
 var app = builder.Build();
 
@@ -81,11 +84,32 @@ app.MapPost("/chat", (ChatRequest req, IServiceProvider serviceProvider, ILogger
 {
 	try
 	{
-		IChatService chatService = req.Model?.StartsWith("gemini", StringComparison.OrdinalIgnoreCase) == true
-			? serviceProvider.GetRequiredService<GeminiChatService>()
-			: serviceProvider.GetRequiredService<OpenAiChatService>();
+		object chatService; 
 
-		var response = chatService.GetCompletion(req.Prompt, req.Model);
+		if (!string.IsNullOrEmpty(req.Model) && req.Model.StartsWith("gemini", StringComparison.OrdinalIgnoreCase))
+		{
+			chatService = serviceProvider.GetRequiredService<IGeminiChatService>();
+		}
+		else
+		{
+			chatService = serviceProvider.GetRequiredService<IChatService>();
+		}
+
+		string response;
+
+		if (chatService is IChatService openAiService)
+		{
+			response = openAiService.GetCompletion(req.Prompt, req.Model);
+		}
+		else if (chatService is IGeminiChatService geminiService)
+		{
+			response = geminiService.GetCompletion(req.Prompt, req.Model);
+		}
+		else
+		{
+			throw new InvalidOperationException("No valid chat service found.");
+		}
+
 		return Results.Json(new { response });
 	}
 	catch (Exception ex)
@@ -96,63 +120,89 @@ app.MapPost("/chat", (ChatRequest req, IServiceProvider serviceProvider, ILogger
 });
 
 
+
 // Summarization endpoint using IChatService
-app.MapPost("/summarize", (SummarizeRequest req, IChatService chatService, ILogger<Program> logger) =>
+app.MapPost("/summarize", (SummarizeRequest req, IServiceProvider serviceProvider, ILogger<Program> logger) =>
 {
-    try
-    {
-        string prompt = $"Summarize the following text in 3-5 sentences: {req.Text}";
-        var reply = chatService.GetCompletion(prompt, req.Model);
-        return Results.Json(new { summary = reply });
-    }
-    catch (Exception ex)
-    {
-        logger.LogError(ex, "Error in summarization endpoint");
-        return Results.Problem("Summarization error: " + ex.Message);
-    }
+	try
+	{
+		string prompt = $"Summarize the following text in 3-5 sentences: {req.Text}";
+
+		// Choose the correct service based on the model
+		if (!string.IsNullOrEmpty(req.Model) && req.Model.StartsWith("gemini", StringComparison.OrdinalIgnoreCase))
+		{
+			var chatService = serviceProvider.GetRequiredService<IGeminiChatService>();
+			var reply = chatService.GetCompletion(prompt, req.Model);
+			return Results.Json(new { summary = reply });
+		}
+		else
+		{
+			var chatService = serviceProvider.GetRequiredService<IChatService>();
+			var reply = chatService.GetCompletion(prompt, req.Model);
+			return Results.Json(new { summary = reply });
+		}
+	}
+	catch (Exception ex)
+	{
+		logger.LogError(ex, "Error in summarization endpoint");
+		return Results.Problem("Summarization error: " + ex.Message);
+	}
 });
+
 
 app.MapPost("/categorize", (CategorizeRequest req, IServiceProvider serviceProvider, ILogger<Program> logger) =>
 {
-    try
-    {
-        // Combine provided categories into a comma-separated string.
-        string providedCategories = string.Join(", ", req.Categories);
+	try
+	{
+		object chatService;
 
-        // Construct the prompt without using any double quotes in the instructions.
-        string prompt =
-            "Evaluate the following text and the provided categories. " +
-            "For the provided categories, rate each based on its relevance to the text and return up to 3 of these categories with a percentage score indicating their relevance. " +
-            "If fewer than 3 are provided, return them all. " +
-            "Additionally, suggest 3 new categories that are relevant to the text, each with a percentage score. " +
-            "Return a JSON object with two keys: providedCategories and suggestedCategories. " +
-            "The providedCategories value should be a JSON array of objects with keys category and percentage. " +
-            "The suggestedCategories value should be a JSON array of exactly 3 objects with keys category and percentage. " +
-            "Do not include any extra text, explanations, or markdown formatting. " +
-            $"Text: '{req.Text}'. Provided Categories: '{providedCategories}'.";
+		if (!string.IsNullOrEmpty(req.Model) && req.Model.StartsWith("gemini", StringComparison.OrdinalIgnoreCase))
+		{
+			chatService = serviceProvider.GetRequiredService<IGeminiChatService>();
+		}
+		else
+		{
+			chatService = serviceProvider.GetRequiredService<IChatService>();
+		}
 
-        // Check if the Model field is specified and equals "Gemini" (case-insensitive)
-        if (!string.IsNullOrEmpty(req.Model) && req.Model.Equals("Gemini", StringComparison.OrdinalIgnoreCase))
-        {
-            // Use the GeminiCategorizationService for categorization.
-            var geminiService = serviceProvider.GetRequiredService<GeminiCategorizationService>();
-            var reply = geminiService.Categorize(req.Text, req.Categories);
-            return Results.Json(new { categorization = reply });
-        }
-        else
-        {
-            // Otherwise, use the default GPT-based categorization via IChatService.
-            var chatService = serviceProvider.GetRequiredService<IChatService>();
-            var reply = chatService.GetCompletion(prompt, req.Model);
-            return Results.Json(new { categorization = reply });
-        }
-    }
-    catch (Exception ex)
-    {
-        logger.LogError(ex, "Error in categorization endpoint");
-        return Results.Problem("Categorization error: " + ex.Message);
-    }
+		string reply;
+
+		if (chatService is IChatService openAiService)
+		{
+			reply = openAiService.GetCompletion(GetCategorizationPrompt(req.Text, req.Categories), req.Model);
+		}
+		else if (chatService is IGeminiChatService geminiService)
+		{
+			reply = geminiService.GetCompletion(GetCategorizationPrompt(req.Text, req.Categories), req.Model);
+		}
+		else
+		{
+			throw new InvalidOperationException("No valid chat service found.");
+		}
+
+		return Results.Json(new { categorization = reply });
+	}
+	catch (Exception ex)
+	{
+		logger.LogError(ex, "Error in categorization endpoint");
+		return Results.Problem("Categorization error: " + ex.Message);
+	}
 });
+
+static string GetCategorizationPrompt(string text, string[] categories)
+{
+	string providedCategories = string.Join(", ", categories);
+
+	return "Evaluate the following text and the provided categories. " +
+		   "For the provided categories, rate each based on its relevance to the text and return up to 3 of these categories with a percentage score indicating their relevance. " +
+		   "If fewer than 3 are provided, return them all. " +
+		   "Additionally, suggest 3 new categories that are relevant to the text, each with a percentage score. " +
+		   "Return a JSON object with two keys: providedCategories and suggestedCategories. " +
+		   "The providedCategories value should be a JSON array of objects with keys category and percentage. " +
+		   "The suggestedCategories value should be a JSON array of exactly 3 objects with keys category and percentage. " +
+		   "Do not include any extra text, explanations, or markdown formatting. " +
+		   $"Text: '{text}'. Provided Categories: '{providedCategories}'.";
+}
 
 
 // Grammar correction endpoint using IChatService
@@ -172,26 +222,54 @@ app.MapPost("/grammar-correct", (GrammarRequest req, IChatService chatService, I
 });
 
 // Entity recognition endpoint using IChatService
-app.MapPost("/entities", (EntitiesRequest req, IChatService chatService, ILogger<Program> logger) =>
+app.MapPost("/entities", (EntitiesRequest req, IServiceProvider serviceProvider, ILogger<Program> logger) =>
 {
-    try
-    {
-        string prompt =
-            "Extract key dates and document numbers from the following text. " +
-            "This includes expiration dates, issuance dates, passport numbers, identification numbers, and similar items. " +
-            "Return only a JSON array of objects, where each object has two keys: \"entity\" (the extracted value) and \"type\" (a string indicating the type, e.g. 'date', 'expiration date', 'passport number'). " +
-            "Do not include any additional text, explanations, or markdown formatting. " +
-            $"Text: {req.Text}.";
+	try
+	{
+		object chatService;
 
-        var reply = chatService.GetCompletion(prompt, req.Model);
-        return Results.Json(new { entities = reply });
-    }
-    catch (Exception ex)
-    {
-        logger.LogError(ex, "Error in entity recognition endpoint");
-        return Results.Problem("Entity recognition error: " + ex.Message);
-    }
+		if (!string.IsNullOrEmpty(req.Model) && req.Model.StartsWith("gemini", StringComparison.OrdinalIgnoreCase))
+		{
+			chatService = serviceProvider.GetRequiredService<IGeminiChatService>();
+		}
+		else
+		{
+			chatService = serviceProvider.GetRequiredService<IChatService>();
+		}
+
+		string reply;
+
+		if (chatService is IChatService openAiService)
+		{
+			reply = openAiService.GetCompletion(GetEntityExtractionPrompt(req.Text), req.Model);
+		}
+		else if (chatService is IGeminiChatService geminiService)
+		{
+			reply = geminiService.GetCompletion(GetEntityExtractionPrompt(req.Text), req.Model);
+		}
+		else
+		{
+			throw new InvalidOperationException("No valid chat service found.");
+		}
+
+		return Results.Json(new { entities = reply });
+	}
+	catch (Exception ex)
+	{
+		logger.LogError(ex, "Error in entity recognition endpoint");
+		return Results.Problem("Entity recognition error: " + ex.Message);
+	}
 });
+
+ static string GetEntityExtractionPrompt(string text)
+{
+	return "Extract key dates and document numbers from the following text. " +
+		   "This includes expiration dates, issuance dates, passport numbers, identification numbers, and similar items. " +
+		   "Return only a JSON array of objects, where each object has two keys: \"entity\" (the extracted value) and \"type\" (a string indicating the type, e.g. 'date', 'expiration date', 'passport number'). " +
+		   "Do not include any additional text, explanations, or markdown formatting. " +
+		   $"Text: {text}.";
+}
+
 
 if (app.Environment.IsDevelopment())
 {
