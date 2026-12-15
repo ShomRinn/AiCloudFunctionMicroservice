@@ -1,119 +1,59 @@
-MyCloudFunctionMicroservice
----------------------------
+# AI Text Processing Microservice
 
-MyCloudFunctionMicroservice is an ASP.NET Core Minimal API microservice built on .NET 8. It leverages the OpenAI Chat API (via the OpenAI.Chat library) to provide advanced text processing features such as translation, summarization, categorization, grammar correction, and entity recognition. The service is stateless and optimized for serverless deployments (e.g., Google Cloud Functions or Google Cloud Run).
+A small, stateless ASP.NET Core minimal API on .NET 8 that puts common text tasks behind simple HTTP endpoints: translation, summarization, categorization, grammar correction and entity extraction. It uses the OpenAI Chat API through the official `OpenAI` .NET library, and can also use Google Cloud Translation for the translation endpoint. Because it keeps no state, it fits serverless hosting such as Google Cloud Run or Cloud Functions.
 
-Features:
-- Translation: Detects the language of the input text and translates it to a specified target language.
-- Summarization: Generates a concise summary of the input text.
-- Categorization:
-  - Evaluates provided categories (returns up to 3 if provided; if fewer are supplied, returns them all).
-  - Additionally suggests 3 new categories with percentage relevance.
-- Grammar Correction: Corrects spelling and grammar mistakes in the input text.
-- Entity Recognition: Extracts specific entities (such as dates, passport numbers, expiration dates, document numbers, etc.) from the input text.
+## Endpoints
 
-Project Structure:
----------------------------------
-MyCloudFunctionMicroservice/
-  Models/
-    TranslateRequest.cs
-    SummarizeRequest.cs
-    CategorizeRequest.cs
-    GrammarRequest.cs
-    EntitiesRequest.cs
-  Services/
-    OpenAiChatService.cs
-  Program.cs
-  README.md
-  MyCloudFunctionMicroservice.csproj
+| Method | Path | What it does |
+|---|---|---|
+| POST | `/translate` | Detects the source language and translates to `TargetLanguage`. Set `Model` to `"Google"` to use Google Cloud Translation instead of OpenAI. |
+| POST | `/summarize` | Returns a short summary of the text. |
+| POST | `/categorize` | Picks up to three of the categories you pass in and suggests three new ones with a relevance percentage. |
+| POST | `/grammar-correct` | Fixes spelling and grammar. |
+| POST | `/entities` | Extracts entities such as dates and document numbers (passport numbers, expiry dates). |
 
-- Models: Contains the request model classes/records for each endpoint.
-- Services: Contains the service class that wraps the OpenAI.Chat library calls.
-- Program.cs: Contains the minimal API endpoint definitions and application configuration.
+Every request takes a `Text` field. `Model` is optional: on `/translate` it selects the provider, on the other endpoints it overrides the default OpenAI model.
 
-Setup and Installation:
----------------------------------
-1. Clone the repository:
-   git clone https://github.com/yourusername/MyCloudFunctionMicroservice.git
-   cd MyCloudFunctionMicroservice
+Example:
 
-2. Install the required NuGet packages:
-   Ensure you have the .NET 8 SDK installed.
-   In the project directory, run:
-   
-       dotnet add package OpenAI.Chat
+```bash
+curl -X POST http://localhost:5162/categorize \
+  -H "Content-Type: application/json" \
+  -d '{"Text": "The new smartphone has an innovative design and excellent battery life.", "Categories": ["Technology", "Lifestyle", "Business"]}'
+```
 
-   (Add any additional packages if necessary.)
+## How it is built
 
-3. Configure Environment Variables:
-   The application requires an OpenAI API key. For local development, set the OPENAI_API_KEY either in the launchSettings.json (located in the Properties folder) or as an environment variable.
-   Example launchSettings.json snippet:
-   
-       {
-         "$schema": "http://json.schemastore.org/launchsettings.json",
-         "profiles": {
-           "http": {
-             "commandName": "Project",
-             "dotnetRunMessages": true,
-             "launchBrowser": true,
-             "launchUrl": "swagger",
-             "applicationUrl": "http://localhost:5162",
-             "environmentVariables": {
-               "ASPNETCORE_ENVIRONMENT": "Development",
-               "OPENAI_API_KEY": "your-real-api-key-here"
-             }
-           }
-         }
-       }
-   and in Program.cs:
-   
-       builder.Configuration["OPENAI_API_KEY"] = "Replace with your actual API key"; // Replace with your actual API key   
+- **Minimal API** with one handler per endpoint in `Program.cs`, and request records in `Models/`.
+- **Service layer** in `Services/`: `IChatService` wraps the OpenAI chat client, and translation sits behind `ITranslationService` with two implementations (OpenAI and Google). The provider is chosen per request.
+- **Configuration only from the environment.** No keys live in the code.
 
-5. Build the Project:
-   
-       dotnet build
+## Configuration
 
-6. Run the Application:
-   
-       dotnet run
+| Variable | Required | Purpose |
+|---|---|---|
+| `OPENAI_API_KEY` | yes | OpenAI API key |
+| `OPENAI_MODEL` | no | Default model, `gpt-4o-mini` if not set |
+| `GOOGLE_TRANSLATE_API_KEY` | only for Google translation | Google Cloud key |
+| `GOOGLE_PROJECT_ID` | only for Google translation | Google Cloud project |
 
-   The API will start (for example, at http://localhost:5162). If Swagger is enabled, you can test the endpoints via the Swagger UI.
+For local development, user secrets work well:
 
-Endpoints:
----------------------------------
-- POST /translate
-  Accepts a JSON payload with the text and target language to perform translation.
+```bash
+cd MyCloudFunctionMicroservice
+dotnet user-secrets init
+dotnet user-secrets set OPENAI_API_KEY "<your key>"
+```
 
-- POST /summarize
-  Accepts a JSON payload with the text and returns a concise summary.
+## Running
 
-- POST /categorize
-  Accepts a JSON payload with the text and an array of provided categories.
-  The endpoint evaluates the provided categories (returning up to 3) and additionally suggests 3 new categories.
-  Example JSON request:
-      {
-          "Text": "The new smartphone features innovative design and excellent battery life.",
-          "Categories": ["Technology", "Lifestyle", "Business"]
-      }
+```bash
+cd MyCloudFunctionMicroservice
+dotnet run
+```
 
-- POST /grammar-correct
-  Accepts a JSON payload with text containing grammatical or spelling mistakes and returns a corrected version.
+The API starts on `http://localhost:5162`. `MyCloudFunctionMicroservice.http` has a sample request for every endpoint (Visual Studio, Rider or the VS Code REST Client).
 
-- POST /entities
-  Accepts a JSON payload with the text and extracts specific entities such as dates and document numbers (e.g., passport numbers, expiration dates).
+## Deployment
 
-Testing:
----------------------------------
-You can test the endpoints using tools like curl, Postman, or the Swagger UI.
-
-Example: Testing the Summarization Endpoint with curl
-   curl -X POST "http://localhost:5162/summarize" -H "Content-Type: application/json" -d "{\"Text\": \"[your long text here]\"}"
-
-Example: Testing the Grammar Correction Endpoint with curl
-   curl -X POST "http://localhost:5162/grammar-correct" -H "Content-Type: application/json" -d "{\"Text\": \"i has a apple and i dont know how to use it properly.\"}"
-
-Deployment:
----------------------------------
-This microservice is stateless and can be deployed as:
-- A cloud function (e.g., on Google Cloud Functions)
-- A containerized service (e.g., on Google Cloud Run)
+The service holds no state, so it can run as a container on Google Cloud Run or as a cloud function. Pass the variables above as secrets or environment variables of the service.

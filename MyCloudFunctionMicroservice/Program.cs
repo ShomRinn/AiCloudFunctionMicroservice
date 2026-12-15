@@ -1,4 +1,4 @@
-using OpenAI.Chat;
+﻿using OpenAI.Chat;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,11 +9,11 @@ using MyCloudFunctionMicroservice.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Optionally set configuration values (or use launchSettings.json/environment variables)
-builder.Configuration["OPENAI_API_KEY"] = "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"; // Replace with your actual API key
-// builder.Configuration["OPENAI_MODEL"] = "gpt-4o-mini"; // Optional default for OpenAI
-builder.Configuration["GOOGLE_TRANSLATE_API_KEY"] = "AIzaSyAP0D2Z7g9xgdNj9HYxrp-Qfx7IRhoe5qM"; // Replace with your actual Google API key
-builder.Configuration["GOOGLE_PROJECT_ID"] = "ai-microservice-443307"; // Your Google Cloud project ID
+// Configuration comes from environment variables, user secrets or appsettings:
+//   OPENAI_API_KEY            required
+//   OPENAI_MODEL              optional, defaults to gpt-4o-mini
+//   GOOGLE_TRANSLATE_API_KEY  only for the Google translation provider
+//   GOOGLE_PROJECT_ID         only for the Google translation provider
 
 // Register the IChatService implementation so that OpenAiTranslationService can get it.
 builder.Services.AddTransient<IChatService, OpenAiChatService>();

@@ -1,6 +1,34 @@
-@MyCloudFunctionMicroservice_HostAddress = http://localhost:5162
+@host = http://localhost:5162
 
-GET {{MyCloudFunctionMicroservice_HostAddress}}/weatherforecast/
-Accept: application/json
+POST {{host}}/translate
+Content-Type: application/json
+
+{ "Text": "Labas rytas, kaip sekasi?", "TargetLanguage": "English" }
 
 ###
+
+POST {{host}}/summarize
+Content-Type: application/json
+
+{ "Text": "Paste a long text here." }
+
+###
+
+POST {{host}}/categorize
+Content-Type: application/json
+
+{ "Text": "The new smartphone has an innovative design and excellent battery life.", "Categories": ["Technology", "Lifestyle", "Business"] }
+
+###
+
+POST {{host}}/grammar-correct
+Content-Type: application/json
+
+{ "Text": "i has a apple and i dont know how to use it properly." }
+
+###
+
+POST {{host}}/entities
+Content-Type: application/json
+
+{ "Text": "Passport LT1234567 was issued on 12 March 2020 and expires on 11 March 2030." }
